@@ -7,6 +7,25 @@ namespace toshiba_suzumi {
 
 using namespace esphome::climate;
 
+/**
+ * Hex dump for logs ("02.00.03..."), independent of ESPHome's helpers
+ * (format_hex_pretty() returning std::string was removed in ESPHome 2026.11).
+ */
+static std::string hex_dump(const uint8_t *data, size_t len) {
+  static const char HEX_CHARS[] = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(len * 3 + 8);
+  for (size_t i = 0; i < len; i++) {
+    out += HEX_CHARS[data[i] >> 4];
+    out += HEX_CHARS[data[i] & 0x0F];
+    if (i + 1 < len)
+      out += '.';
+  }
+  out += " (" + std::to_string(len) + ")";
+  return out;
+}
+static std::string hex_dump(const std::vector<uint8_t> &data) { return hex_dump(data.data(), data.size()); }
+
 static const int RECEIVE_TIMEOUT = 200;
 static const int COMMAND_DELAY = 100;
 // Setpoint compensation tuning
@@ -31,7 +50,7 @@ uint8_t checksum(std::vector<uint8_t> data, uint8_t length) {
  */
 void ToshibaClimateUart::send_to_uart(ToshibaCommand command) {
   this->last_command_timestamp_ = millis();
-  ESP_LOGV(TAG, "Sending: [%s]", format_hex_pretty(command.payload).c_str());
+  ESP_LOGV(TAG, "Sending: [%s]", hex_dump(command.payload).c_str());
   this->write_array(command.payload);
 }
 
@@ -96,12 +115,12 @@ bool ToshibaClimateUart::validate_message_() {
 
   if (rx_checksum != calc_checksum) {
     ESP_LOGW(TAG, "Received invalid message checksum %02X!=%02X DATA=[%s]", rx_checksum, calc_checksum,
-             format_hex_pretty(data, length).c_str());
+             hex_dump(data, length).c_str());
     return false;
   }
 
   // valid message
-  ESP_LOGV(TAG, "Received: DATA=[%s]", format_hex_pretty(data, length).c_str());
+  ESP_LOGV(TAG, "Received: DATA=[%s]", hex_dump(data, length).c_str());
   this->parseResponse(this->rx_message_);
 
   // return false to reset rx buffer
@@ -223,7 +242,7 @@ void ToshibaClimateUart::parseResponse(std::vector<uint8_t> rawData) {
       value = rawData[13];
       break;
     case 16:  // probably ACK for issued command
-      ESP_LOGD(TAG, "Received message with length: %d and value %s", length, format_hex_pretty(rawData).c_str());
+      ESP_LOGD(TAG, "Received message with length: %d and value %s", length, hex_dump(rawData).c_str());
       return;
     case 17:  // response to requestData with the actual value of sensor/setting
       sensor = static_cast<ToshibaCommandType>(rawData[14]);
@@ -231,7 +250,7 @@ void ToshibaClimateUart::parseResponse(std::vector<uint8_t> rawData) {
       break;
     default:
       ESP_LOGW(TAG, "Received unknown message with length: %d and value %s", length,
-               format_hex_pretty(rawData).c_str());
+               hex_dump(rawData).c_str());
       return;
   }
   switch (sensor) {
